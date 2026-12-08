@@ -422,7 +422,7 @@ func logTriggerResults(logEntry *log.Entry, trigger string, results []triggers.C
 			status = "TRIGGERED"
 		}
 
-		logEntry.Infof("Trigger '%s' %s | revision: %s | templates: %v",
+		logEntry.Debugf("Trigger '%s' %s | revision: %s | templates: %v",
 			trigger, status, revision, cr.Templates)
 	}
 }
