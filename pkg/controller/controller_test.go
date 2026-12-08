@@ -569,6 +569,18 @@ func TestLogTriggerResults(t *testing.T) {
 	logger.SetFormatter(&logrus.TextFormatter{DisableTimestamp: true, DisableColors: true})
 	logEntry := logrus.NewEntry(logger)
 
+	t.Run("SuppressedAtInfoLevel", func(t *testing.T) {
+		logger.SetLevel(logrus.InfoLevel)
+		results := []triggers.ConditionResult{{
+			Key: "app.status == 'Failed'", OncePer: "def456", Templates: []string{"template2"},
+		}}
+
+		logTriggerResults(logEntry, "fail-trigger", results)
+
+		assert.Empty(t, buf.String())
+	})
+
+	logger.SetLevel(logrus.DebugLevel)
 	t.Run("TriggeredResult", func(t *testing.T) {
 		buf.Reset()
 		results := []triggers.ConditionResult{{
@@ -578,6 +590,7 @@ func TestLogTriggerResults(t *testing.T) {
 		logTriggerResults(logEntry, "test-trigger", results)
 
 		output := buf.String()
+		assert.Contains(t, output, "level=debug")
 		assert.Contains(t, output, "test-trigger")
 		assert.Contains(t, output, "TRIGGERED")
 		assert.Contains(t, output, "abc123")
