@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"strings"
 	texttemplate "text/template"
@@ -87,7 +88,7 @@ func (s *kafkaService) Send(notif Notification, dest Destination) error {
 		topic = dest.Recipient
 	}
 	if topic == "" {
-		return fmt.Errorf("kafka: no topic configured (set the service `topic` or the subscription recipient)")
+		return errors.New("kafka: no topic configured (set the service `topic` or the subscription recipient)")
 	}
 
 	msg := kafka.Message{
