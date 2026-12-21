@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	texttemplate "text/template"
 	"time"
@@ -82,6 +83,11 @@ type GitHubDeployment struct {
 type GitHubPullRequestComment struct {
 	Content    string `json:"content,omitempty"`
 	CommentTag string `json:"commentTag,omitempty"`
+	// PullRequestNumberPath is a template for the number of the pull request to comment on. When it renders
+	// to a non-empty value, only that pull request gets the comment, instead of every pull request that
+	// contains the synced revision.
+	PullRequestNumberPath string `json:"pullRequestNumberPath,omitempty"`
+	pullRequestNumber     int
 }
 
 type TooManyGitHubCommitStatusesError struct {
@@ -169,9 +175,13 @@ func (g *GitHubNotification) GetTemplater(name string, f texttemplate.FuncMap) (
 		}
 	}
 
-	var pullRequestCommentContent *texttemplate.Template
+	var pullRequestCommentContent, pullRequestNumber *texttemplate.Template
 	if g.PullRequestComment != nil {
 		pullRequestCommentContent, err = texttemplate.New(name).Funcs(f).Parse(g.PullRequestComment.Content)
+		if err != nil {
+			return nil, err
+		}
+		pullRequestNumber, err = texttemplate.New(name).Funcs(f).Parse(g.PullRequestComment.PullRequestNumberPath)
 		if err != nil {
 			return nil, err
 		}
@@ -337,6 +347,20 @@ func (g *GitHubNotification) GetTemplater(name string, f texttemplate.FuncMap) (
 			}
 			notification.GitHub.PullRequestComment.Content = contentData.String()
 			notification.GitHub.PullRequestComment.CommentTag = g.PullRequestComment.CommentTag
+			notification.GitHub.PullRequestComment.PullRequestNumberPath = g.PullRequestComment.PullRequestNumberPath
+
+			var pullRequestNumberData bytes.Buffer
+			if err := pullRequestNumber.Execute(&pullRequestNumberData, vars); err != nil {
+				return err
+			}
+			notification.GitHub.PullRequestComment.pullRequestNumber = 0
+			if number := strings.TrimSpace(pullRequestNumberData.String()); number != "" {
+				n, err := strconv.Atoi(number)
+				if err != nil || n <= 0 {
+					return fmt.Errorf("github pullRequestComment: pullRequestNumberPath rendered %q, which is not a pull request number", number)
+				}
+				notification.GitHub.PullRequestComment.pullRequestNumber = n
+			}
 
 			if g.PullRequestComment.CommentTag != "" {
 				notification.GitHub.PullRequestComment.Content = fmt.Sprintf(contentFormat,
@@ -635,18 +659,28 @@ func (g gitHubService) Send(notification Notification, _ Destination) error {
 		body := trunc(notification.GitHub.PullRequestComment.Content, 65536)
 		commentTag := notification.GitHub.PullRequestComment.CommentTag
 
-		prs, _, err := g.client.GetPullRequests().ListPullRequestsWithCommit(
-			context.Background(),
-			u[0],
-			u[1],
-			notification.GitHub.revision,
-			nil,
-		)
-		if err != nil {
-			return err
+		var err error
+		var prNumbers []int
+		if n := notification.GitHub.PullRequestComment.pullRequestNumber; n > 0 {
+			prNumbers = []int{n}
+		} else {
+			var prs []*github.PullRequest
+			prs, _, err = g.client.GetPullRequests().ListPullRequestsWithCommit(
+				context.Background(),
+				u[0],
+				u[1],
+				notification.GitHub.revision,
+				nil,
+			)
+			if err != nil {
+				return err
+			}
+			for _, pr := range prs {
+				prNumbers = append(prNumbers, pr.GetNumber())
+			}
 		}
 
-		for _, pr := range prs {
+		for _, prNumber := range prNumbers {
 			if commentTag != "" {
 				// If comment tag is provided, try to find and update existing comment
 				tagPattern := fmt.Sprintf(commentTagFormat, commentTag)
@@ -654,7 +688,7 @@ func (g gitHubService) Send(notification Notification, _ Destination) error {
 					context.Background(),
 					u[0],
 					u[1],
-					pr.GetNumber(),
+					prNumber,
 					nil,
 				)
 				if err != nil {
@@ -698,7 +732,7 @@ func (g gitHubService) Send(notification Notification, _ Destination) error {
 				context.Background(),
 				u[0],
 				u[1],
-				pr.GetNumber(),
+				prNumber,
 				comment,
 			)
 			if err != nil {

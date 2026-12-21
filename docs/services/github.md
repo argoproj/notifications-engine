@@ -113,7 +113,26 @@ template.app-deployed: |
   For more information see the [GitHub Deployment API Docs](https://docs.github.com/en/rest/deployments/deployments?apiVersion=2022-11-28#create-a-deployment).
 - If `github.pullRequestComment.content` is set to 65536 characters or more, it will be truncated.
 - The `github.pullRequestComment.commentTag` parameter is used to identify the comment. If a comment with the specified tag is found, it will be updated (upserted). If no comment with the tag is found, a new comment will be created.
+- By default the comment is posted on every pull request that contains the synced revision. Set `github.pullRequestComment.pullRequestNumberPath` to a template that renders a pull request number to post on that pull request only. If it renders an empty value, the default applies.
 - Reference is optional. When set, it will be used as the ref to deploy. If not set, the revision will be used as the ref to deploy.
+
+## Comment on one pull request
+
+With stacked pull requests, a commit from a lower pull request is also part of the pull requests above it, so the default lookup comments on all of them. When the Application already knows its pull request, for example when it is created by the [Pull Request Generator](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Generators-Pull-Request/), use `pullRequestNumberPath` to post on that pull request only:
+
+```yaml
+template.app-preview-deployed: |
+  github:
+    repoURLPath: "{{.app.spec.source.repoURL}}"
+    revisionPath: "{{.app.status.operationState.syncResult.revision}}"
+    pullRequestComment:
+      pullRequestNumberPath: "{{.app.spec.destination.namespace}}"
+      content: |
+        Application {{.app.metadata.name}} is deployed to preview environment {{.app.spec.destination.namespace}}.
+      commentTag: "preview-deploy/{{.app.metadata.name}}"
+```
+
+The template must render a positive pull request number, or an empty value to fall back to the default lookup. Any other value fails the notification.
 
 ## Commit Statuses
 

@@ -395,11 +395,13 @@ func TestGitHubCheckRun_ConclusionRequired(t *testing.T) {
 
 // Mock implementations
 type mockIssuesService struct {
-	comments []*github.IssueComment
+	comments        []*github.IssueComment
+	commentedIssues []int
 }
 
 type mockPullRequestsService struct {
-	prs []*github.PullRequest
+	prs       []*github.PullRequest
+	listCalls int
 }
 
 type mockRepositoriesService struct {
@@ -514,6 +516,7 @@ func TestGitHubService_Send_PullRequestCommentWithTag(t *testing.T) {
 
 // Update mock implementation to match the interface from github.go
 func (m *mockPullRequestsService) ListPullRequestsWithCommit(_ context.Context, _, _, _ string, _ *github.ListOptions) ([]*github.PullRequest, *github.Response, error) {
+	m.listCalls++
 	return m.prs, nil, nil
 }
 
@@ -522,8 +525,9 @@ func (m *mockIssuesService) ListComments(_ context.Context, _, _ string, _ int, 
 	return m.comments, nil, nil
 }
 
-func (m *mockIssuesService) CreateComment(_ context.Context, _, _ string, _ int, comment *github.IssueComment) (*github.IssueComment, *github.Response, error) {
+func (m *mockIssuesService) CreateComment(_ context.Context, _, _ string, number int, comment *github.IssueComment) (*github.IssueComment, *github.Response, error) {
 	m.comments = append(m.comments, comment)
+	m.commentedIssues = append(m.commentedIssues, number)
 	return comment, nil, nil
 }
 
@@ -658,4 +662,97 @@ func TestGitHubService_Send_CheckRun_CompletedAtRequiresConclusion(t *testing.T)
 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "conclusion is required")
+}
+
+func TestGetTemplater_Github_PullRequestCommentNumber(t *testing.T) {
+	vars := map[string]any{
+		"app": map[string]any{
+			"spec": map[string]any{
+				"source":      map[string]any{"repoURL": "https://github.com/owner/repo"},
+				"destination": map[string]any{"namespace": "28250"},
+			},
+		},
+	}
+	render := func(path string) (*GitHubPullRequestComment, error) {
+		n := Notification{
+			GitHub: &GitHubNotification{
+				RepoURLPath: "{{.app.spec.source.repoURL}}",
+				PullRequestComment: &GitHubPullRequestComment{
+					Content:               "deployed",
+					PullRequestNumberPath: path,
+				},
+			},
+		}
+		templater, err := n.GetTemplater("", template.FuncMap{})
+		require.NoError(t, err)
+		var notification Notification
+		err = templater(&notification, vars)
+		if err != nil {
+			return nil, err
+		}
+		return notification.GitHub.PullRequestComment, nil
+	}
+
+	t.Run("renders the pull request number", func(t *testing.T) {
+		c, err := render("{{.app.spec.destination.namespace}}")
+		require.NoError(t, err)
+		assert.Equal(t, 28250, c.pullRequestNumber)
+		assert.Equal(t, "{{.app.spec.destination.namespace}}", c.PullRequestNumberPath)
+	})
+
+	t.Run("unset keeps the commit lookup", func(t *testing.T) {
+		c, err := render("")
+		require.NoError(t, err)
+		assert.Equal(t, 0, c.pullRequestNumber)
+	})
+
+	t.Run("rejects a value that is not a pull request number", func(t *testing.T) {
+		_, err := render("{{.app.spec.source.repoURL}}")
+		require.ErrorContains(t, err, "not a pull request number")
+		_, err = render("0")
+		require.ErrorContains(t, err, "not a pull request number")
+	})
+}
+
+func TestGitHubService_Send_PullRequestCommentToNumber(t *testing.T) {
+	issues, pulls, _, client := setupMockServices()
+	pulls.prs = []*github.PullRequest{{Number: github.Ptr(28250)}, {Number: github.Ptr(28251)}, {Number: github.Ptr(28252)}}
+
+	service := &gitHubService{client: client}
+
+	err := service.Send(Notification{
+		GitHub: &GitHubNotification{
+			repoURL:  "https://github.com/owner/repo",
+			revision: "abc123",
+			PullRequestComment: &GitHubPullRequestComment{
+				Content:           "deployed to preview 28250",
+				pullRequestNumber: 28250,
+			},
+		},
+	}, Destination{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []int{28250}, issues.commentedIssues)
+	assert.Equal(t, 0, pulls.listCalls, "the commit lookup must be skipped when a pull request number is set")
+}
+
+func TestGitHubService_Send_PullRequestCommentToAllPullRequestsWithCommit(t *testing.T) {
+	issues, pulls, _, client := setupMockServices()
+	pulls.prs = []*github.PullRequest{{Number: github.Ptr(28250)}, {Number: github.Ptr(28251)}}
+
+	service := &gitHubService{client: client}
+
+	err := service.Send(Notification{
+		GitHub: &GitHubNotification{
+			repoURL:  "https://github.com/owner/repo",
+			revision: "abc123",
+			PullRequestComment: &GitHubPullRequestComment{
+				Content: "deployed",
+			},
+		},
+	}, Destination{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []int{28250, 28251}, issues.commentedIssues)
+	assert.Equal(t, 1, pulls.listCalls)
 }
