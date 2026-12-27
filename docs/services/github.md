@@ -102,6 +102,13 @@ template.app-deployed: |
         text: |
           Application {{.app.metadata.name}} is now running new version of deployments manifests.
           See more here: {{.context.argocdUrl}}/applications/{{.app.metadata.name}}?operation=true
+    repositoryDispatch:
+      event_type: argocd-app-deployed
+      client_payload: |
+        {
+          "application": "{{.app.metadata.name}}",
+          "revision": "{{.app.status.operationState.syncResult.revision}}"
+        }
 ```
 
 **Notes**:
@@ -114,6 +121,7 @@ template.app-deployed: |
 - If `github.pullRequestComment.content` is set to 65536 characters or more, it will be truncated.
 - The `github.pullRequestComment.commentTag` parameter is used to identify the comment. If a comment with the specified tag is found, it will be updated (upserted). If no comment with the tag is found, a new comment will be created.
 - Reference is optional. When set, it will be used as the ref to deploy. If not set, the revision will be used as the ref to deploy.
+- `github.repositoryDispatch` sends a [repository dispatch event](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-a-repository-dispatch-event) to the repository from `repoURLPath`, which can start a GitHub Actions workflow that listens on `repository_dispatch`. `event_type` is the event type the workflow filters on (`on.repository_dispatch.types`). `client_payload` is required: after templating it must be a JSON object, which the workflow reads as `github.event.client_payload`. GitHub allows at most 10 top-level properties and 64KB in it. Both fields are templates.
 
 ## Commit Statuses
 
