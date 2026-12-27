@@ -15,18 +15,18 @@ The Webex Teams notification service configuration includes following settings:
     apiVersion: v1
     kind: Secret
     metadata:
-    name: <secret-name>
+      name: <secret-name>
     stringData:
-    webex-token: <bot access token>
+      webex-token: <bot access token>
     ```
 
     ``` yaml
     apiVersion: v1
     kind: ConfigMap
     metadata:
-    name: argocd-notifications-cm
+      name: argocd-notifications-cm
     data:
-    service.webex: |
+      service.webex: |
         token: $webex-token
     ```
 
@@ -36,6 +36,8 @@ The Webex Teams notification service configuration includes following settings:
     apiVersion: argoproj.io/v1alpha1
     kind: Application
     metadata:
-    annotations:
+      annotations:
         notifications.argoproj.io/subscribe.<trigger-name>.webex: <personal email or room id>
     ```
+
+    A recipient that looks like an email address is sent as `toPersonEmail`; anything else is sent as `roomId`.
