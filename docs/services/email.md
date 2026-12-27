@@ -5,7 +5,7 @@
 The Email notification service sends email notifications using SMTP protocol and requires specifying the following settings:
 
 * `host` - the SMTP server host name
-* `port` - the SMTP server port
+* `port` - the SMTP server port, as a number or a reference to a Secret key (for example `port: $email-port`)
 * `username` - username
 * `password` - password
 * `from` - from email address

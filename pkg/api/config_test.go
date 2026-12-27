@@ -183,3 +183,21 @@ func TestParseConfig_Subscriptions(t *testing.T) {
 		{Triggers: []string{"my-trigger2"}, Selector: label},
 	}), cfg.Subscriptions)
 }
+
+func TestParseConfig_EmailPortFromSecret(t *testing.T) {
+	cfg, err := ParseConfig(&corev1.ConfigMap{Data: map[string]string{
+		"service.email": `
+host: smtp.example.com
+port: $email-port
+from: $email-from
+`,
+	}}, &corev1.Secret{Data: map[string][]byte{
+		"email-port": []byte("587"),
+		"email-from": []byte("argo@example.com"),
+	}})
+	require.NoError(t, err)
+
+	svc, err := cfg.Services["email"]()
+	require.NoError(t, err)
+	assert.NotNil(t, svc)
+}

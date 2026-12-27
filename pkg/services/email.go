@@ -2,6 +2,9 @@ package services
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	texttemplate "text/template"
 
@@ -59,6 +62,36 @@ type EmailOptions struct {
 	Password           string `json:"password"`
 	From               string `json:"from"`
 	Html               bool   `json:"html"`
+}
+
+// UnmarshalJSON accepts the port as a number or as a string. A port that comes from
+// the notifications Secret (port: $email-port) is always rendered as a string.
+func (o *EmailOptions) UnmarshalJSON(data []byte) error {
+	type plain EmailOptions
+	aux := struct {
+		*plain
+		Port json.RawMessage `json:"port"`
+	}{plain: (*plain)(o)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	raw := bytes.TrimSpace(aux.Port)
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	value := string(raw)
+	if raw[0] == '"' {
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return err
+		}
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return fmt.Errorf("invalid email port %s: must be an integer", raw)
+	}
+	o.Port = port
+	return nil
 }
 
 type emailService struct {
