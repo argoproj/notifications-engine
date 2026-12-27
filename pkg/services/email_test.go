@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gomodules.xyz/notify"
 	"k8s.io/utils/strings/slices"
+	"sigs.k8s.io/yaml"
 )
 
 func TestGetTemplater_Email(t *testing.T) {
@@ -101,5 +102,57 @@ func TestParseTo(t *testing.T) {
 		if !slices.Equal(testCase.want, got) {
 			t.Errorf("Failed to parse \"%v\", got: %v", testCase.recipient, got)
 		}
+	}
+}
+
+func TestEmailOptions_Unmarshal(t *testing.T) {
+	data := `
+host: smtp.example.com
+port: "587"
+username: user
+password: secret
+from: argo@example.com
+html: true
+insecure_skip_verify: true
+`
+	var opts EmailOptions
+	require.NoError(t, yaml.Unmarshal([]byte(data), &opts))
+	assert.Equal(t, EmailOptions{
+		Host:               "smtp.example.com",
+		Port:               587,
+		InsecureSkipVerify: true,
+		Username:           "user",
+		Password:           "secret",
+		From:               "argo@example.com",
+		Html:               true,
+	}, opts)
+}
+
+func TestEmailOptions_UnmarshalPort(t *testing.T) {
+	tests := []struct {
+		name    string
+		data    string
+		port    int
+		wantErr string
+	}{
+		{name: "number", data: "port: 587\n", port: 587},
+		{name: "string", data: "port: \"587\"\n", port: 587},
+		{name: "string with spaces", data: "port: \" 465 \"\n", port: 465},
+		{name: "missing", data: "host: smtp.example.com\n", port: 0},
+		{name: "null", data: "port: null\n", port: 0},
+		{name: "not a number", data: "port: smtp\n", wantErr: `invalid email port "smtp"`},
+		{name: "not an integer", data: "port: 25.5\n", wantErr: "invalid email port 25.5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var opts EmailOptions
+			err := yaml.Unmarshal([]byte(tt.data), &opts)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.port, opts.Port)
+		})
 	}
 }
