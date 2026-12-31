@@ -30,6 +30,7 @@ type Notification struct {
 	PagerDuty      *PagerDutyNotification      `json:"pagerduty,omitempty"`
 	PagerDutyV2    *PagerDutyV2Notification    `json:"pagerdutyv2,omitempty"`
 	Newrelic       *NewrelicNotification       `json:"newrelic,omitempty"`
+	FarazSMS       *FarazSMSNotification       `json:"farazsms,omitempty"`
 }
 
 // Destinations holds notification destinations group by trigger
@@ -108,6 +109,9 @@ func (n *Notification) GetTemplater(name string, f texttemplate.FuncMap) (Templa
 	}
 	if n.Newrelic != nil {
 		sources = append(sources, n.Newrelic)
+	}
+	if n.FarazSMS != nil {
+		sources = append(sources, n.FarazSMS)
 	}
 	return n.getTemplater(name, f, sources)
 }
@@ -251,6 +255,12 @@ func NewService(serviceType string, optsData []byte) (NotificationService, error
 			return nil, err
 		}
 		return NewGcpPubsubService(opts), nil
+	case "farazsms":
+		var opts FarazSMSOptions
+		if err := yaml.Unmarshal(optsData, &opts); err != nil {
+			return nil, err
+		}
+		return NewFarazSMSService(opts), nil
 	default:
 		return nil, fmt.Errorf("service type '%s' is not supported", serviceType)
 	}
